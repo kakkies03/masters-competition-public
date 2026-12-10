@@ -59,9 +59,26 @@ function parseRange(text) {
   return [start, iso(y2, m2, d2)];
 }
 
+// 主催者・協会が当初の案内を更新した大会だけ補正する。開催日を含め、同名の別大会には適用しない。
+const ENTRY_OVERRIDES = {
+  "2027-01-16|2027東京都新春マスターズ": {
+    closed: "定員到達・受付終了",
+    notice: "12/2 主催者発表",
+    url: "https://tokyo-swim.org/?p=31338",
+  },
+  "2027-01-30|第4回東北水泳記録会": {
+    entryText: "2026年12月1日(火) ～ 12月23日(水)",
+    notice: "協会の締切延長案内",
+    url: "https://www.masters-swim.or.jp/schedule10.php#sbmu",
+  },
+};
+
 function toMeet(r) {
   const [start, end] = parseRange(r[2]);
-  const [entryStart, entryEnd] = parseRange(r[1]);
+  const name = String(r[0] || "").trim();
+  const override = ENTRY_OVERRIDES[`${start}|${name.normalize("NFKC").replace(/\s+/g, "")}`];
+  const entryText = override?.entryText ?? String(r[1] || "").trim();
+  const [entryStart, entryEnd] = parseRange(entryText);
   const events = {};
   let col = 6;
   STROKES.forEach((s) => {
@@ -72,11 +89,10 @@ function toMeet(r) {
   });
   const c = String(r[5] || "");
   const course = c.includes("短") ? "短水路" : c.includes("長") ? "長水路" : "";
-  const name = String(r[0] || "").trim();
   const url = String(r[COL_URL] || "").trim();
   const pref = String(r[COL_PREF] || "").trim();
   return {
-    name, entryText: String(r[1] || "").trim(), dateText: String(r[2] || "").trim(),
+    name, entryText, override, dateText: String(r[2] || "").trim(),
     org: String(r[3] || "").trim(), venue: String(r[4] || "").trim(), course,
     start, end, entryStart, entryEnd, events, year: start.slice(0, 4),
     url: /^https?:\/\//.test(url) ? url : "", pref, region: regionOf(pref),
@@ -88,6 +104,7 @@ function entryStatus(m) {
   if (m.cancelled) return { cls: "alert", text: "中止" };
   if (m.adjusting) return { cls: "alert", text: "開催調整中" };
   if (m.end && m.end < today) return { cls: "closed", text: "終了" };
+  if (m.override?.closed) return { cls: "closed", text: m.override.closed };
   if (m.entryStart && today < m.entryStart) return { cls: "soon", text: "申込前" };
   if (m.entryEnd && today <= m.entryEnd) return { cls: "open", text: "申込受付中" };
   if (m.entryEnd) return { cls: "closed", text: "申込締切" };
@@ -193,6 +210,7 @@ function renderCards(list) {
         <h3 class="name">${esc(m.name)}</h3>
         <p class="meta">${m.pref ? `${esc(m.pref)}｜` : ""}${esc(m.venue)}${m.org ? `｜${esc(m.org)}` : ""}</p>
         <p class="entry"><b>申込</b>${esc(m.entryText || "未発表")}</p>
+        ${m.override ? `<p class="entry"><a href="${esc(m.override.url)}" target="_blank" rel="noopener">${esc(m.override.notice)}</a></p>` : ""}
         ${eventChips(m)}
         ${m.url ? `<a class="doc" href="${esc(m.url)}" target="_blank" rel="noopener">大会要項を見る（PDF）</a>` : ""}
       </div>
